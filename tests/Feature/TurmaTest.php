@@ -189,6 +189,132 @@ class TurmaTest extends TestCase
         $this->assertCount(1, $turma->turmaDisciplinas);
     }
 
+    public function test_same_professor_can_be_assigned_to_multiple_disciplinas_on_store_and_update(): void
+    {
+        $disc1 = Disciplina::create(['codigo' => 'FIS-02', 'nome' => 'Física 2']);
+        $disc2 = Disciplina::create(['codigo' => 'MAT-02', 'nome' => 'Matemática 2']);
+
+        $storePayload = [
+            'nome_curso' => 'Técnico em Eletrônica',
+            'ano_letivo' => 2026,
+            'disciplinas' => [
+                [
+                    'disciplina_id' => $disc1->id,
+                    'professores' => [
+                        ['user_id' => $this->professor->id, 'is_substituto' => false],
+                    ],
+                ],
+                [
+                    'disciplina_id' => $disc2->id,
+                    'professores' => [
+                        ['user_id' => $this->professor->id, 'is_substituto' => false],
+                    ],
+                ],
+            ],
+        ];
+
+        $storeResponse = $this->actingAs($this->admin)->post(route('turmas.store'), $storePayload);
+
+        $turma = Turma::where('nome_curso', 'Técnico em Eletrônica')->first();
+        $this->assertNotNull($turma);
+        $storeResponse->assertRedirect(route('turmas.show', $turma->id));
+        $storeResponse->assertSessionHasNoErrors();
+        $this->assertCount(2, $turma->turmaDisciplinas);
+
+        $updatePayload = [
+            'nome_curso' => 'Técnico em Eletrônica Atualizado',
+            'ano_letivo' => 2026,
+            'disciplinas' => [
+                [
+                    'disciplina_id' => $disc1->id,
+                    'professores' => [
+                        ['user_id' => $this->professor->id, 'is_substituto' => false],
+                    ],
+                ],
+                [
+                    'disciplina_id' => $disc2->id,
+                    'professores' => [
+                        ['user_id' => $this->professor->id, 'is_substituto' => true],
+                    ],
+                ],
+            ],
+        ];
+
+        $updateResponse = $this->actingAs($this->admin)->put(route('turmas.update', $turma->id), $updatePayload);
+        $updateResponse->assertRedirect(route('turmas.show', $turma->id));
+        $updateResponse->assertSessionHasNoErrors();
+
+        $turma->refresh();
+        $this->assertEquals('Técnico em Eletrônica Atualizado', $turma->nome_curso);
+        $this->assertCount(2, $turma->turmaDisciplinas);
+        foreach ($turma->turmaDisciplinas()->with('professores')->get() as $td) {
+            $this->assertTrue($td->professores->contains('id', $this->professor->id));
+        }
+    }
+
+    public function test_same_professor_cannot_be_duplicated_within_same_disciplina(): void
+    {
+        $turma = Turma::create([
+            'nome_curso' => 'Técnico em Informática',
+            'ano_letivo' => 2026,
+            'is_active' => true,
+        ]);
+
+        $disc = Disciplina::create(['codigo' => 'INF-01', 'nome' => 'Programação']);
+
+        $response = $this->actingAs($this->admin)->put(route('turmas.update', $turma->id), [
+            'nome_curso' => 'Técnico em Informática',
+            'ano_letivo' => 2026,
+            'disciplinas' => [
+                [
+                    'disciplina_id' => $disc->id,
+                    'professores' => [
+                        ['user_id' => $this->professor->id, 'is_substituto' => false],
+                        ['user_id' => $this->professor->id, 'is_substituto' => true],
+                    ],
+                ],
+            ],
+        ]);
+
+        $response->assertSessionHasErrors([
+            'disciplinas.0.professores.0.user_id',
+            'disciplinas.0.professores.1.user_id',
+        ]);
+    }
+
+    public function test_duplicate_disciplina_in_same_turma_is_rejected(): void
+    {
+        $turma = Turma::create([
+            'nome_curso' => 'Técnico em Edificações',
+            'ano_letivo' => 2026,
+            'is_active' => true,
+        ]);
+
+        $disc = Disciplina::create(['codigo' => 'EDF-01', 'nome' => 'Desenho Técnico']);
+
+        $response = $this->actingAs($this->admin)->put(route('turmas.update', $turma->id), [
+            'nome_curso' => 'Técnico em Edificações',
+            'ano_letivo' => 2026,
+            'disciplinas' => [
+                [
+                    'disciplina_id' => $disc->id,
+                    'professores' => [
+                        ['user_id' => $this->professor->id, 'is_substituto' => false],
+                    ],
+                ],
+                [
+                    'disciplina_id' => $disc->id,
+                    'professores' => [],
+                ],
+            ],
+        ]);
+
+        $response->assertSessionHasErrors([
+            'disciplinas.0.disciplina_id',
+            'disciplinas.1.disciplina_id',
+        ]);
+    }
+
     public function test_turma_active_status_can_be_toggled(): void
     {
         $turma = Turma::create([

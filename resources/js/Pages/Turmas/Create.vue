@@ -163,6 +163,9 @@ const submit = () => {
                                             [{{ d.codigo }}] {{ d.nome }}
                                         </option>
                                     </select>
+                                    <div v-if="form.errors[`disciplinas.${discIndex}.disciplina_id`]" class="text-xs text-red-600 mt-1">
+                                        {{ form.errors[`disciplinas.${discIndex}.disciplina_id`] }}
+                                    </div>
                                 </div>
                                 <button
                                     v-if="form.disciplinas.length > 1"
@@ -209,6 +212,9 @@ const submit = () => {
                                                 {{ p.name }} ({{ p.cargo }} - {{ p.email }})
                                             </option>
                                         </select>
+                                        <div v-if="form.errors[`disciplinas.${discIndex}.professores.${profIndex}.user_id`]" class="text-xs text-red-600 mt-1">
+                                            {{ form.errors[`disciplinas.${discIndex}.professores.${profIndex}.user_id`] }}
+                                        </div>
                                     </div>
 
                                     <label class="inline-flex items-center space-x-1.5 text-xs text-slate-700 dark:text-zinc-300 cursor-pointer select-none">

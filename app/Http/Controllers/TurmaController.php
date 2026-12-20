@@ -67,18 +67,59 @@ class TurmaController extends Controller
         ]);
     }
 
-    public function store(Request $request): RedirectResponse
+    /**
+     * valida os dados cadastrais, disciplinas e alocação docente de uma turma.
+     */
+    private function validateTurma(Request $request): array
     {
-        $this->ensureAdminOrNai();
-        $validated = $request->validate([
+        return $request->validate([
             'nome_curso' => ['required', 'string', 'max:255'],
             'ano_letivo' => ['required', 'integer'],
             'disciplinas' => ['nullable', 'array'],
             'disciplinas.*.disciplina_id' => ['required', 'exists:disciplinas,id', 'distinct'],
             'disciplinas.*.professores' => ['nullable', 'array'],
-            'disciplinas.*.professores.*.user_id' => ['required', 'exists:users,id', 'distinct'],
+            'disciplinas.*.professores.*.user_id' => [
+                'required',
+                'exists:users,id',
+                function (string $attribute, mixed $value, \Closure $fail) use ($request) {
+                    if ($value === null || $value === '') {
+                        return;
+                    }
+
+                    if (!preg_match('/^disciplinas\.([^.]+)\.professores\.([^.]+)\.user_id$/', $attribute, $matches)) {
+                        return;
+                    }
+
+                    $discIndex = $matches[1];
+                    $disciplinas = $request->input('disciplinas', []);
+                    $professores = is_array($disciplinas) && isset($disciplinas[$discIndex]['professores']) && is_array($disciplinas[$discIndex]['professores'])
+                        ? $disciplinas[$discIndex]['professores']
+                        : [];
+
+                    $ocorrencias = 0;
+                    foreach ($professores as $prof) {
+                        if (is_array($prof) && isset($prof['user_id']) && (string) $prof['user_id'] === (string) $value) {
+                            $ocorrencias++;
+                        }
+                    }
+
+                    if ($ocorrencias > 1) {
+                        $fail('Este professor já está alocado nesta disciplina.');
+                    }
+                },
+            ],
             'disciplinas.*.professores.*.is_substituto' => ['boolean'],
+        ], [
+            'disciplinas.*.disciplina_id.required' => 'Selecione uma disciplina.',
+            'disciplinas.*.disciplina_id.distinct' => 'Esta disciplina está duplicada na turma.',
+            'disciplinas.*.professores.*.user_id.required' => 'Selecione um professor.',
         ]);
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        $this->ensureAdminOrNai();
+        $validated = $this->validateTurma($request);
 
         $turma = DB::transaction(function () use ($validated) {
             $turma = Turma::create([
@@ -215,15 +256,7 @@ class TurmaController extends Controller
     public function update(Request $request, Turma $turma): RedirectResponse
     {
         $this->ensureAdminOrNai();
-        $validated = $request->validate([
-            'nome_curso' => ['required', 'string', 'max:255'],
-            'ano_letivo' => ['required', 'integer'],
-            'disciplinas' => ['nullable', 'array'],
-            'disciplinas.*.disciplina_id' => ['required', 'exists:disciplinas,id', 'distinct'],
-            'disciplinas.*.professores' => ['nullable', 'array'],
-            'disciplinas.*.professores.*.user_id' => ['required', 'exists:users,id', 'distinct'],
-            'disciplinas.*.professores.*.is_substituto' => ['boolean'],
-        ]);
+        $validated = $this->validateTurma($request);
 
         $dadosAnteriores = [
             'nome_curso' => $turma->nome_curso,
